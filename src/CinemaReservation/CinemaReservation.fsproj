@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <!-- ترتيب الملفات مهم في F#: أي ملف يقدر يستخدم اللي قبله بس -->
+  <ItemGroup>
+    <Compile Include="Domain.fs" />
+    <Compile Include="SeatLayout.fs" />
+    <Compile Include="Booking.fs" />
+    <Compile Include="Reservation.fs" />
+    <Compile Include="Ticket.fs" />
+    <Compile Include="SeatLayoutForm.fs" />
+    <Compile Include="MainForm.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+</Project>
