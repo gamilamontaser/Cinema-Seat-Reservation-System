@@ -1,46 +1,73 @@
-// Owner: Person 5 - تنفيذ الحجز
-module Reservation
+// Owner: Person 5 - Reservation Management
+// Depends on Domain.fs. Must be compiled AFTER Domain.fs (and after SeatLayout.fs / Booking.fs if they are used).
+//
+// NOTE: the module is called SeatReservation (not Reservation) because Domain.fs
+// already has a record type named `Reservation`. Two things with the same name
+// can confuse the F# compiler.
 
-open Domain
+module CinemaReservation.SeatReservation
 
-type ReservationResult =
-    | Success of updatedLayout: Seat list * reservedSeat: Seat
+open CinemaReservation.Domain
+open CinemaReservation.Domain.DomainHelpers
+
+/// All possible outcomes of trying to reserve one seat.
+/// A union forces the caller to handle every case with `match`.
+type SeatReservationResult =
+    | Success of updatedHall: Hall * reservedSeat: Seat
     | SeatNotFound
     | AlreadyReserved
 
-let seatLabel (row: int) (column: int) : string =
-    sprintf "%c%d" (char (int 'A' + row - 1)) column
+/// Looks for a seat in the hall. Returns None if it does not exist.
+let findSeat (seatId: SeatId) (hall: Hall) : Seat option =
+    hall.Seats |> List.tryFind (fun (seat: Seat) -> seat.Id = seatId)
 
-let findSeat (row: int) (column: int) (layout: Seat list) : Seat option =
-    layout |> List.tryFind (fun (s: Seat) -> s.Row = row && s.Column = column)
+/// Returns a NEW hall where the seat with `seatId` is replaced by `update seat`.
+/// `update` is a function passed as a parameter (first-class function).
+let private updateSeat (update: Seat -> Seat) (seatId: SeatId) (hall: Hall) : Hall =
+    let newSeats =
+        hall.Seats
+        |> List.map (fun (seat: Seat) ->
+            if seat.Id = seatId then update seat else seat)
 
-let private updateSeat (update: Seat -> Seat) (row: int) (column: int) (layout: Seat list) : Seat list =
-    layout
-    |> List.map (fun (s: Seat) ->
-        if s.Row = row && s.Column = column then update s else s)
+    { hall with Seats = newSeats }
 
-let reserveSeat (row: int) (column: int) (layout: Seat list) : ReservationResult =
-    match findSeat row column layout with
+/// Tries to reserve a seat.
+/// - The original hall is never modified (immutable data); a new hall is returned.
+/// - A seat that is already Reserved can't be reserved again (prevents double booking).
+let reserveSeat (seatId: SeatId) (hall: Hall) : SeatReservationResult =
+    match findSeat seatId hall with
     | None -> SeatNotFound
     | Some seat ->
         match seat.Status with
         | Reserved -> AlreadyReserved
         | Available ->
             let markReserved (s: Seat) = { s with Status = Reserved }
-            let newLayout = updateSeat markReserved row column layout
-            Success(newLayout, markReserved seat)
+            let newHall = updateSeat markReserved seatId hall
+            Success(newHall, markReserved seat)
 
-let reservationMessage (row: int) (column: int) (result: ReservationResult) : string =
-    let label = seatLabel row column
+/// seatLabel throws for invalid coordinates, so we guard it before using it in a message.
+let private describeSeat (seatId: SeatId) : string =
+    if seatId.Row >= 0 && seatId.Row <= 25 && seatId.Col >= 0 then
+        seatLabel seatId
+    else
+        sprintf "(row %d, column %d)" seatId.Row seatId.Col
+
+/// Converts the result into a message for the GUI.
+let reservationMessage (seatId: SeatId) (result: SeatReservationResult) : string =
+    let label = describeSeat seatId
+
     match result with
     | Success _ -> sprintf "Booking Successful! Seat %s is now Reserved." label
     | AlreadyReserved -> sprintf "Booking Failed: Seat %s is already reserved." label
     | SeatNotFound -> sprintf "Booking Failed: Seat %s does not exist." label
 
-let tryReserve (row: int) (column: int) (layout: Seat list) : Seat list * string =
-    let result = reserveSeat row column layout
-    let message = reservationMessage row column result
+/// Convenience: reserve + message in one call.
+/// Returns the hall to use from now on (unchanged if the booking failed) and the message.
+let tryReserve (seatId: SeatId) (hall: Hall) : Hall * string =
+    let result = reserveSeat seatId hall
+    let message = reservationMessage seatId result
+
     match result with
-    | Success(newLayout, _) -> newLayout, message
+    | Success(newHall, _) -> newHall, message
     | AlreadyReserved
-    | SeatNotFound -> layout, message
+    | SeatNotFound -> hall, message
