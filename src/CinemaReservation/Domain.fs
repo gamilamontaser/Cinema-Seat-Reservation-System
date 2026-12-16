@@ -81,6 +81,26 @@ module DomainHelpers =
         let rowLetter = char (int 'A' + seatId.Row)
         sprintf "%c%d" rowLetter (seatId.Col + 1)
 
+    /// Parses a human-readable seat label (e.g. B3) back into a zero-based SeatId.
+    let tryParseSeatLabel (label: string) : SeatId option =
+        if String.IsNullOrWhiteSpace label then
+            None
+        else
+            let trimmed = label.Trim().ToUpperInvariant()
+            if trimmed.Length < 2 then
+                None
+            else
+                let rowChar = trimmed.[0]
+                if rowChar < 'A' || rowChar > 'Z' then
+                    None
+                else
+                    match Int32.TryParse(trimmed.Substring(1)) with
+                    | true, colNumber when colNumber >= 1 ->
+                        Some
+                            { Row = int rowChar - int 'A'
+                              Col = colNumber - 1 }
+                    | _ -> None
+
     /// Checks whether a seat coordinate is inside the supplied hall dimensions.
     let isSeatInsideHall (hall: Hall) (seatId: SeatId) =
         seatId.Row >= 0

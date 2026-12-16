@@ -108,3 +108,39 @@ let scheduleReservationMessage (seatId: SeatId) (result: ScheduleReservationResu
         reservationMessage seatId SeatNotFound
     | ShowTimeNotFound ->
         "Booking Failed: Selected show time is not available."
+
+let private findMatchingShowTime (ticketShowTime: DateTime) (schedule: CinemaSchedule) : DateTime option =
+    if Map.containsKey ticketShowTime schedule.HallsByShowTime then
+        Some ticketShowTime
+    else
+        schedule.ShowTimes
+        |> List.tryFind (fun opt ->
+            opt.Value.Year = ticketShowTime.Year
+            && opt.Value.Month = ticketShowTime.Month
+            && opt.Value.Day = ticketShowTime.Day
+            && opt.Value.Hour = ticketShowTime.Hour
+            && opt.Value.Minute = ticketShowTime.Minute)
+        |> Option.map (fun opt -> opt.Value)
+
+/// Applies a list of previously saved tickets onto an initial schedule,
+/// returning the updated schedule and count of seats restored as Reserved.
+let applyTicketsToSchedule (tickets: Ticket list) (schedule: CinemaSchedule) : CinemaSchedule * int =
+    tickets
+    |> List.fold
+        (fun (accSchedule, restoredCount) ticket ->
+            match findMatchingShowTime ticket.ShowTime accSchedule with
+            | None -> accSchedule, restoredCount
+            | Some showTimeKey ->
+                ticket.SeatLabels
+                |> List.fold
+                    (fun (innerSchedule, innerCount) label ->
+                        match tryParseSeatLabel label with
+                        | None -> innerSchedule, innerCount
+                        | Some seatId ->
+                            match reserveSeatInSchedule showTimeKey seatId innerSchedule with
+                            | ScheduleSuccess(updatedSchedule, _, _) -> updatedSchedule, innerCount + 1
+                            | ScheduleAlreadyReserved
+                            | ScheduleSeatNotFound
+                            | ShowTimeNotFound -> innerSchedule, innerCount)
+                    (accSchedule, restoredCount))
+        (schedule, 0)

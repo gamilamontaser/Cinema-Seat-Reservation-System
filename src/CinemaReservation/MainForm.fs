@@ -19,6 +19,7 @@ type AppState =
     { Schedule: CinemaSchedule
       SelectedShowTime: DateTime
       SelectedSeat: SeatId option
+      LoadedTickets: Ticket list
       LastTicket: Ticket option
       LastTicketPath: string option
       StatusMessage: string
@@ -88,22 +89,58 @@ let defaultPipeline : BookingPipeline =
       ReserveSeat = reserveSeatInSchedule
       CreateAndSaveTicket = issueAndSaveTicket }
 
-/// Builds an initial immutable application state with a 5x8 cinema hall per upcoming showtime.
-let createInitialState () : AppState =
-    let showTimes = upcomingShowTimes DateTime.Now
-    let schedule = createSchedule "Cinema Hall 1" 5 8 showTimes
+let private sameMinute (a: DateTime) (b: DateTime) =
+    a.Year = b.Year && a.Month = b.Month && a.Day = b.Day && a.Hour = b.Hour && a.Minute = b.Minute
+
+let private findTicketForSeat (showTime: DateTime) (seatLabelText: string) (tickets: Ticket list) : Ticket option =
+    tickets
+    |> List.tryFind (fun t ->
+        sameMinute t.ShowTime showTime
+        && (t.SeatLabels |> List.exists (fun s -> s.Equals(seatLabelText, StringComparison.OrdinalIgnoreCase))))
+
+let private formatTicketsSummary (showTime: DateTime) (tickets: Ticket list) : string =
+    let matching = tickets |> List.filter (fun t -> sameMinute t.ShowTime showTime)
+    if not (List.isEmpty matching) then
+        let lines =
+            matching
+            |> List.map (fun t ->
+                let seats = String.Join(", ", t.SeatLabels)
+                sprintf "- %s | %s | %s" seats t.CustomerName t.TicketId)
+        sprintf "Saved tickets for this showtime (%d):%s%s" matching.Length Environment.NewLine (String.Join(Environment.NewLine, lines))
+    elif not (List.isEmpty tickets) then
+        sprintf "No tickets saved for this showtime yet. (Total loaded from data/: %d)" tickets.Length
+    else
+        "No ticket issued yet."
+
+/// Builds an initial immutable application state from `referenceTime` and loads saved tickets from `ticketFolder`.
+let createInitialStateFromFolder (referenceTime: DateTime) (ticketFolder: string) : AppState =
+    let showTimes = upcomingShowTimes referenceTime
+    let baseSchedule = createSchedule "Cinema Hall 1" 5 8 showTimes
+    let loadedTickets = loadTickets ticketFolder
+    let restoredSchedule, restoredSeats = applyTicketsToSchedule loadedTickets baseSchedule
     let defaultShowTime =
         match showTimes with
         | first :: _ -> first.Value
         | [] -> DateTime.MinValue
 
-    { Schedule = schedule
+    let initialStatus =
+        if List.isEmpty loadedTickets then
+            "Select an available seat on the grid or enter Row and Column indices."
+        else
+            sprintf "Loaded %d ticket(s) from data/ (%d seat(s) restored as Reserved)." loadedTickets.Length restoredSeats
+
+    { Schedule = restoredSchedule
       SelectedShowTime = defaultShowTime
       SelectedSeat = None
+      LoadedTickets = loadedTickets
       LastTicket = None
       LastTicketPath = None
-      StatusMessage = "Select an available seat on the grid or enter Row and Column indices."
+      StatusMessage = initialStatus
       IsError = false }
+
+/// Builds an initial immutable application state loading saved tickets from the repository/app `data/` folder.
+let createInitialState () : AppState =
+    createInitialStateFromFolder DateTime.Now (resolveTicketDirectory ())
 
 /// Switches the active showtime in state and clears any previous seat selection.
 let selectShowTime (showTime: DateTime) (state: AppState) : AppState =
@@ -118,6 +155,8 @@ let selectShowTime (showTime: DateTime) (state: AppState) : AppState =
         { state with
             SelectedShowTime = showTime
             SelectedSeat = None
+            LastTicket = None
+            LastTicketPath = None
             StatusMessage = sprintf "Showing seats for %s. Choose an available seat to book." label
             IsError = false }
     | None ->
@@ -136,7 +175,7 @@ let describeTargetSeat (hall: Hall) (seatId: SeatId) : string =
         let label = seatLabel seatId
         match getSeat seatId hall with
         | Some seat ->
-            match seat.Status with
+            match snd seat with
             | Available -> sprintf "Target Seat: %s (Available)" label
             | Reserved -> sprintf "Target Seat: %s (Reserved)" label
         | None -> sprintf "Target Seat: %s (Not Found)" label
@@ -155,12 +194,24 @@ let selectSeat (seatId: SeatId) (state: AppState) : AppState =
         let label = seatLabel seatId
         match getSeat seatId hall with
         | Some seat ->
-            match seat.Status with
+            match snd seat with
             | Reserved ->
-                { state with
-                    SelectedSeat = Some seatId
-                    StatusMessage = sprintf "Seat %s is already reserved for this showtime. Double-booking is not allowed." label
-                    IsError = true }
+                match findTicketForSeat state.SelectedShowTime label state.LoadedTickets with
+                | Some existingTicket ->
+                    let ticketPath = Path.Combine(resolveTicketDirectory (), existingTicket.TicketId + ".txt")
+                    let existingPath = if File.Exists ticketPath then Some ticketPath else None
+                    { state with
+                        SelectedSeat = Some seatId
+                        LastTicket = Some existingTicket
+                        LastTicketPath = existingPath
+                        StatusMessage =
+                            sprintf "Seat %s is reserved by %s (%s). Double-booking is not allowed." label existingTicket.CustomerName existingTicket.TicketId
+                        IsError = true }
+                | None ->
+                    { state with
+                        SelectedSeat = Some seatId
+                        StatusMessage = sprintf "Seat %s is already reserved for this showtime. Double-booking is not allowed." label
+                        IsError = true }
             | Available ->
                 { state with
                     SelectedSeat = Some seatId
@@ -189,7 +240,7 @@ let executeBooking (pipeline: BookingPipeline) (request: BookingRequest) (state:
             let reservation =
                 { ReservationId = Guid.NewGuid()
                   CustomerName = validRequest.CustomerName
-                  Seats = [ reservedSeat.Id ]
+                  Seats = [ fst reservedSeat ]
                   ShowTime = validRequest.ShowTime
                   CreatedAt = DateTime.Now }
 
@@ -202,6 +253,7 @@ let executeBooking (pipeline: BookingPipeline) (request: BookingRequest) (state:
                         Schedule = updatedSchedule
                         SelectedShowTime = validRequest.ShowTime
                         SelectedSeat = None
+                        LoadedTickets = ticket :: state.LoadedTickets
                         LastTicket = Some ticket
                         LastTicketPath = Some filePath
                         StatusMessage = sprintf "%s Ticket %s saved." msg ticket.TicketId
@@ -211,6 +263,7 @@ let executeBooking (pipeline: BookingPipeline) (request: BookingRequest) (state:
                         Schedule = updatedSchedule
                         SelectedShowTime = validRequest.ShowTime
                         SelectedSeat = None
+                        LoadedTickets = ticket :: state.LoadedTickets
                         LastTicket = Some ticket
                         LastTicketPath = None
                         StatusMessage = sprintf "%s Ticket %s created, but file save failed: %s" msg ticket.TicketId saveError
@@ -404,7 +457,7 @@ let createMainForm () : Form =
         | Some ticket, None ->
             ticketBox.Text <- formatTicket ticket
         | None, _ ->
-            ticketBox.Text <- "No ticket issued yet."
+            ticketBox.Text <- formatTicketsSummary nextState.SelectedShowTime nextState.LoadedTickets
 
     /// Callback passed as a first-class function to SeatLayoutForm.createSeatLayoutView.
     let onSeatClicked (seatId: SeatId) =
