@@ -17,11 +17,7 @@ let createLayout (hallName: string) (rows: int) (cols: int) : Hall =
         [
             for row in 0 .. rows - 1 do
                 for col in 0 .. cols - 1 do
-                    yield
-                        {
-                            Id = { Row = row; Col = col }
-                            Status = Available
-                        }
+                    yield ({ Row = row; Col = col }, Available)
         ]
 
     // Return the hall
@@ -33,25 +29,17 @@ let createLayout (hallName: string) (rows: int) (cols: int) : Hall =
     }
 
 
-// 2. Get a specific seat using its ID
 let getSeat (seatId: SeatId) (hall: Hall) : Seat option =
-
     hall.Seats
-    |> List.tryFind (fun seat -> seat.Id = seatId)
+    |> List.tryFind (fun (id, _) -> id = seatId)
 
-
-// 3. Get all available seats
 let getAvailableSeats (hall: Hall) : Seat list =
-
     hall.Seats
-    |> List.filter (fun seat -> seat.Status = Available)
+    |> List.filter (fun (_, status) -> status = Available)
 
-
-// 4. Get all reserved seats
 let getReservedSeats (hall: Hall) : Seat list =
-
     hall.Seats
-    |> List.filter (fun seat -> seat.Status = Reserved)
+    |> List.filter (fun (_, status) -> status = Reserved)
 
 
 // 5. Build up to 5 upcoming showtime options after the supplied reference time
