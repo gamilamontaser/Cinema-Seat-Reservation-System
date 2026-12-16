@@ -40,6 +40,14 @@ let private legendItems =
       Color.IndianRed, "Reserved"
       Color.SteelBlue, "Selected" ]
 
+/// The seating chart as a 2D array: grid.[row, col] is the (seat id, status) tuple at that
+/// position (None if the hall has no seat there). The GUI draws from this grid.
+let toSeatGrid (hall: Hall) : ((SeatId * SeatStatus) option)[,] =
+    let statusById = Map.ofList hall.Seats
+    Array2D.init hall.Rows hall.Cols (fun row col ->
+        let seatId = { Row = row; Col = col }
+        Map.tryFind seatId statusById |> Option.map (fun status -> seatId, status))
+
 let private gridWidth (hall: Hall) = hall.Cols * cellStep - gap
 
 let private contentWidth (hall: Hall) =
@@ -61,18 +69,18 @@ let private makeLabel (text: string) (x: int) (y: int) (w: int) (h: int) (align:
     label.TextAlign <- align
     label
 
-let private makeSeatButton (onSeatClicked: SeatId -> unit) (selected: SeatId list) (seat: Seat) =
-    let isSelected = List.contains seat.Id selected
+let private makeSeatButton (onSeatClicked: SeatId -> unit) (selected: SeatId list) ((id, status): SeatId * SeatStatus) =
+    let isSelected = List.contains id selected
     let button = new Button()
-    button.Text <- DomainHelpers.seatLabel seat.Id
+    button.Text <- DomainHelpers.seatLabel id
     button.Size <- Size(seatSize, seatSize)
-    button.Location <- Point(gridLeft + seat.Id.Col * cellStep, seatsTop + seat.Id.Row * cellStep)
+    button.Location <- Point(gridLeft + id.Col * cellStep, seatsTop + id.Row * cellStep)
     button.FlatStyle <- FlatStyle.Flat
     button.FlatAppearance.BorderSize <- 0
     button.UseVisualStyleBackColor <- false
-    button.BackColor <- seatColor seat.Status isSelected
+    button.BackColor <- seatColor status isSelected
     button.ForeColor <- Color.White
-    button.Click.Add(fun _ -> onSeatClicked seat.Id)
+    button.Click.Add(fun _ -> onSeatClicked id)
     button
 
 /// Builds every control needed to draw the hall (pure description of the UI).
@@ -95,7 +103,14 @@ let private buildControls (onSeatClicked: SeatId -> unit) (hall: Hall) (selected
         [ for row in 0 .. hall.Rows - 1 ->
             makeLabel (string (char (int 'A' + row))) margin (seatsTop + row * cellStep) labelSize seatSize ContentAlignment.MiddleCenter ]
 
-    let seatButtons = hall.Seats |> List.map (makeSeatButton onSeatClicked selected)
+    let grid = toSeatGrid hall
+
+    let seatButtons =
+        [ for row in 0 .. hall.Rows - 1 do
+            for col in 0 .. hall.Cols - 1 do
+                match grid.[row, col] with
+                | Some cell -> yield makeSeatButton onSeatClicked selected cell
+                | None -> () ]
 
     let legendTop = seatsTop + hall.Rows * cellStep + 10
 
