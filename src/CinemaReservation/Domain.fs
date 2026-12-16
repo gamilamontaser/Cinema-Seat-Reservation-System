@@ -16,10 +16,8 @@ type SeatId =
     { Row: int
       Col: int }
 
-/// One seat and its current state.
-type Seat =
-    { Id: SeatId
-      Status: SeatStatus }
+
+type Seat = SeatId * SeatStatus
 
 /// The complete seating layout for one cinema hall.
 type Hall =
