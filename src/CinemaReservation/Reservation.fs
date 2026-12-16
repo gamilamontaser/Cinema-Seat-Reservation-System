@@ -20,15 +20,15 @@ type SeatReservationResult =
 
 /// Looks for a seat in the hall. Returns None if it does not exist.
 let findSeat (seatId: SeatId) (hall: Hall) : Seat option =
-    hall.Seats |> List.tryFind (fun (seat: Seat) -> seat.Id = seatId)
+    hall.Seats |> List.tryFind (fun (id, _) -> id = seatId)
 
 /// Returns a NEW hall where the seat with `seatId` is replaced by `update seat`.
 /// `update` is a function passed as a parameter (first-class function).
 let private updateSeat (update: Seat -> Seat) (seatId: SeatId) (hall: Hall) : Hall =
     let newSeats =
         hall.Seats
-        |> List.map (fun (seat: Seat) ->
-            if seat.Id = seatId then update seat else seat)
+        |> List.map (fun (id, status) ->
+            if id = seatId then update (id, status) else (id, status))
 
     { hall with Seats = newSeats }
 
@@ -39,10 +39,10 @@ let reserveSeat (seatId: SeatId) (hall: Hall) : SeatReservationResult =
     match findSeat seatId hall with
     | None -> SeatNotFound
     | Some seat ->
-        match seat.Status with
+        match snd seat with
         | Reserved -> AlreadyReserved
         | Available ->
-            let markReserved (s: Seat) = { s with Status = Reserved }
+            let markReserved ((id, _): Seat) : Seat = (id, Reserved)
             let newHall = updateSeat markReserved seatId hall
             Success(newHall, markReserved seat)
 
