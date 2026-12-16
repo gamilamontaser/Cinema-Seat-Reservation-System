@@ -28,6 +28,19 @@ type Hall =
       Cols: int
       Seats: Seat list }
 
+/// A scheduled screening time paired with its display label.
+type ShowTimeOption =
+    { Label: string
+      Value: DateTime }
+
+/// Immutable schedule mapping each showtime to its independent hall layout.
+type CinemaSchedule =
+    { HallName: string
+      Rows: int
+      Cols: int
+      ShowTimes: ShowTimeOption list
+      HallsByShowTime: Map<DateTime, Hall> }
+
 /// Data entered by the user before a reservation is confirmed.
 type BookingRequest =
     { CustomerName: string

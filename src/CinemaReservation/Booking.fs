@@ -13,6 +13,7 @@ open CinemaReservation.Domain.DomainHelpers
 type BookingValidationError =
     | CustomerNameRequired
     | ShowTimeMustBeInFuture
+    | ShowTimeNotAvailable
     | SeatOutsideHall
     | SeatNotFoundInHall
 
@@ -64,3 +65,21 @@ let validationErrorMessage (error: BookingValidationError) : string =
 
     | SeatNotFoundInHall ->
         "The selected seat does not exist."
+
+    | ShowTimeNotAvailable ->
+        "Please select a scheduled show time."
+
+/// Validates a booking request against the hall corresponding to its showtime in the schedule.
+let validateBookingInSchedule
+    (request: BookingRequest)
+    (schedule: CinemaSchedule)
+    : Result<BookingRequest, BookingValidationError> =
+
+    if not (validateCustomerName request.CustomerName) then
+        Error CustomerNameRequired
+    elif not (validateShowTime request.ShowTime) then
+        Error ShowTimeMustBeInFuture
+    else
+        match SeatLayout.tryGetHallForShowTime request.ShowTime schedule with
+        | None -> Error ShowTimeNotAvailable
+        | Some hall -> validateBookingRequest request hall

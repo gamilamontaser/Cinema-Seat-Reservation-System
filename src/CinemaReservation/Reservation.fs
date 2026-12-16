@@ -7,6 +7,7 @@
 
 module CinemaReservation.SeatReservation
 
+open System
 open CinemaReservation.Domain
 open CinemaReservation.Domain.DomainHelpers
 
@@ -71,3 +72,39 @@ let tryReserve (seatId: SeatId) (hall: Hall) : Hall * string =
     | Success(newHall, _) -> newHall, message
     | AlreadyReserved
     | SeatNotFound -> hall, message
+
+/// Outcome of trying to reserve a seat for a specific showtime in a CinemaSchedule.
+type ScheduleReservationResult =
+    | ScheduleSuccess of updatedSchedule: CinemaSchedule * updatedHall: Hall * reservedSeat: Seat
+    | ShowTimeNotFound
+    | ScheduleSeatNotFound
+    | ScheduleAlreadyReserved
+
+/// Reserves a seat for a specific showtime, returning an updated immutable CinemaSchedule.
+let reserveSeatInSchedule
+    (showTime: DateTime)
+    (seatId: SeatId)
+    (schedule: CinemaSchedule)
+    : ScheduleReservationResult =
+    match Map.tryFind showTime schedule.HallsByShowTime with
+    | None -> ShowTimeNotFound
+    | Some hall ->
+        match reserveSeat seatId hall with
+        | Success(updatedHall, reservedSeat) ->
+            let updatedHalls = Map.add showTime updatedHall schedule.HallsByShowTime
+            let updatedSchedule = { schedule with HallsByShowTime = updatedHalls }
+            ScheduleSuccess(updatedSchedule, updatedHall, reservedSeat)
+        | SeatNotFound -> ScheduleSeatNotFound
+        | AlreadyReserved -> ScheduleAlreadyReserved
+
+/// Converts a schedule reservation outcome into a readable status message.
+let scheduleReservationMessage (seatId: SeatId) (result: ScheduleReservationResult) : string =
+    match result with
+    | ScheduleSuccess(_, updatedHall, reservedSeat) ->
+        reservationMessage seatId (Success(updatedHall, reservedSeat))
+    | ScheduleAlreadyReserved ->
+        reservationMessage seatId AlreadyReserved
+    | ScheduleSeatNotFound ->
+        reservationMessage seatId SeatNotFound
+    | ShowTimeNotFound ->
+        "Booking Failed: Selected show time is not available."
